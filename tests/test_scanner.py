@@ -178,6 +178,21 @@ def test_item_pricing_reads_the_real_item_page():
     assert session.calls[1]["headers"]["Accept"] == "text/html"
 
 
+def test_item_details_read_description_and_attributes_of_the_real_item_page():
+    session = FakeVinted([], item_pages={"9000000001": item_page_response()})
+    details = scanner_with(session).item_details("vinted.it", "9000000001")
+    assert details.description == "Resident Evil 0 (Biohazard 0) Nintendo Game Cube JP\n\nPrecintado, versión para consolas japonesas"
+    assert details.attributes == {"video_game_platform": "Nintendo GameCube", "status": "Nuovo con cartellino", "upload_date": "5 mesi fa"}
+    assert details.pricing.shipping_status == "known"
+
+
+def test_item_details_without_description_or_attributes_still_price():
+    page = item_page_response().text.split('<script type="application/ld+json">')[0] + "</body></html>"
+    details = scanner_with(FakeVinted([], item_pages={"1": item_page_response(page)})).item_details("vinted.it", "1")
+    assert (details.description, details.attributes) == (None, {})
+    assert details.pricing.shipping_status == "known"
+
+
 def test_item_pricing_without_a_pricing_block_is_permanent():
     session = FakeVinted([], item_pages={"1": item_page_response("<html><script>self.__next_f.push([1,\"0:{}\"])</script></html>")})
     with pytest.raises(PermanentVintedError, match="no pricing"):

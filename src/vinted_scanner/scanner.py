@@ -4,6 +4,7 @@ Parts of the parameter handling and of the filter discovery are ported from Vint
 (GPL-3.0-only), as marked below; this package is therefore GPL-3.0-only too (see the README). Access is
 read-only and goes through the rate-limited client: one anonymous session, no login, no CAPTCHA handling.
 """
+import html as html_lib
 import json
 import re
 import unicodedata
@@ -16,7 +17,7 @@ from urllib.parse import urljoin
 from vinted_scanner.config import DEFAULT_CONFIG, VintedScannerConfig
 from vinted_scanner.errors import PermanentVintedError
 from vinted_scanner.http import RateLimitedHttp
-from vinted_scanner.models import VintedItemPricing, VintedListing, VintedPage, VintedRejected
+from vinted_scanner.models import VintedItemDetails, VintedItemPricing, VintedListing, VintedPage, VintedRejected
 from vinted_scanner.query import DOMAIN, VintedQuery, validate_params
 
 LOCALES = {"vinted.it": "it-IT", "vinted.fr": "fr-FR", "vinted.es": "es-ES", "vinted.de": "de-DE"}
@@ -41,6 +42,10 @@ NOT_DISCOVERABLE = {"price", "catalog"}  # price has its own fields; catalog is 
 # the item page is a Next.js app: its data arrives as JSON string literals pushed to this array
 NEXT_PUSH = "self.__next_f.push([1,"
 PRICING_KEY = '"pricingServices":'
+# the description comes from the page's schema.org Product; attributes from the details list, one itemProp per code
+JSON_LD = re.compile(r'<script type="application/ld\+json"[^>]*>(.*?)</script>', re.S)
+ATTRIBUTE = re.compile(r'data-testid="item-attributes-([a-z_]+)".*?itemProp="\1"[^>]*>(.*?)</div>', re.S)
+TAG = re.compile(r"<[^>]+>")
 
 
 class VintedScanner:
@@ -134,10 +139,14 @@ class VintedScanner:
     # --- item details --------------------------------------------------------------------------
 
     def item_pricing(self, domain: str, external_id: str) -> VintedItemPricing:
-        """Shipping and buyer protection of one item, from its public page (the catalogue list has no shipping).
+        """Shipping and buyer protection of one item, from its public page (the catalogue list has no shipping)."""
+        return self.item_details(domain, external_id).pricing
+
+    def item_details(self, domain: str, external_id: str) -> VintedItemDetails:
+        """Prices, description and attributes of one item, from its public page (the catalogue list has none of them).
 
         One page request through the same paced client. PermanentVintedError when the item is gone (status 404)
-        or the page carries no pricing block (Vinted changed it).
+        or the page carries no pricing block (Vinted changed it); a missing description or attribute is just absent.
         """
         _require_vinted_domain(domain)
         if not isinstance(external_id, str) or not external_id.isdigit():
@@ -148,7 +157,7 @@ class VintedScanner:
         services = _pricing_services(page.text)
         if services is None:
             raise PermanentVintedError("vinted: no pricing on the item page (the page may have changed)")
-        return pricing(services)
+        return VintedItemDetails(pricing(services), _description(page.text), _attributes(page.text))
 
     # --- filter discovery ----------------------------------------------------------------------
 
@@ -304,6 +313,26 @@ def _pricing_services(html: str) -> dict[str, Any] | None:
         if isinstance(services, dict):
             return services
     return None
+
+
+def _description(html: str) -> str | None:
+    for block in JSON_LD.findall(html):
+        try:
+            data = json.loads(block)
+        except ValueError:
+            continue
+        if isinstance(data, dict) and data.get("@type") == "Product" and isinstance(data.get("description"), str):
+            return data["description"].strip() or None
+    return None
+
+
+def _attributes(html: str) -> dict[str, str]:
+    found = {}
+    for code, inner in ATTRIBUTE.findall(html):
+        value = " ".join(html_lib.unescape(TAG.sub(" ", inner)).split())
+        if value and code not in found:
+            found[code] = value
+    return found
 
 
 def _object(value: Any) -> dict[str, Any]:

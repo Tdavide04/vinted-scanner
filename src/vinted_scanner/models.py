@@ -137,6 +137,16 @@ class VintedItemPricing:
 
 
 @dataclass(frozen=True)
+class VintedItemDetails:
+    """What one item page adds to the catalogue list: prices, the seller's description and the item attributes
+    Vinted shows by code (e.g. ``{"video_game_platform": "Nintendo GameCube", "status": "Nuovo con cartellino"}``)."""
+
+    pricing: VintedItemPricing
+    description: str | None = None
+    attributes: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class VintedRejected:
     """An item Vinted returned without the minimum data to become a listing."""
 
