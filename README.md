@@ -22,6 +22,8 @@ vinted.item_pricing("vinted.it", "10971144923")        # VintedItemPricing(shipp
 
 `item_pricing(domain, item_id)` makes one request to the item's public page and reads the delivery and buyer-protection prices Vinted shows there to a buyer with no address: `shipping_status` is `known` (with `shipping_amount`, after any seller discount), `pickup_only` or `unknown`. With `multiple_shipping_options` the amount is the option shown first, so the checkout can differ. A removed item raises `PermanentVintedError` with status 404; a page without the pricing block raises `PermanentVintedError` too. Call it only for the listings you care about: every call is one more paced request.
 
+`item_details(domain, item_id)` is the same single request and also returns the seller's `description` (from the page's schema.org Product) and the item `attributes` by code, e.g. `{"video_game_platform": "Nintendo GameCube", "status": "Nuovo con cartellino"}`; `item_pricing()` is its `pricing`. A missing description or attribute is simply absent.
+
 Applications that store queries as JSON use `validate_params(dict)` and `fetch_page(params, cursor)`; `cursor` is the page number from the previous page's `next_cursor`. Params: `domain` (default `vinted.it`), `search_text`, `order` (`newest_first`, `relevance`, `price_low_to_high`, `price_high_to_low`), `per_page` (1–96), `price_from`, `price_to` (decimal strings), `currency`, `filters` (Vinted filter code → list of option ids). The params accepted by 0.1 are accepted unchanged.
 
 Errors: `InvalidQueryError` (bad params, before any request), `TransientVintedError` (network, timeout, 5xx, 429: try again later) and `PermanentVintedError` (4xx, unexpected response), all subclasses of `VintedError`.
@@ -38,6 +40,10 @@ vinted-scanner options brand capcom --catalog 3026 --searchable
 ```
 
 Output is one JSON document on stdout; logs go to stderr. Exit codes: 0 ok, 1 permanent error (including invalid arguments), 2 transient error.
+
+## Changes in 0.4
+
+`item_details()` and `VintedItemDetails`: description and attributes (platform, condition, upload date) from the item page, with the prices.
 
 ## Changes in 0.3
 
